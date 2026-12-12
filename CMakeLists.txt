@@ -6,9 +6,13 @@ find_package(CURL REQUIRED)
 include_directories(include)
 
 add_executable(sdm
-    src/test.cpp
-    src/main.cpp
+    src/sdm/requests.cpp
+    src/sdm/main.cpp
 )
 
+add_executable(coordinator
+    src/sdm/coordinator/tracker.cpp
+)
 
 target_link_libraries(sdm PRIVATE CURL::libcurl)
+# target_link_libraries(coordinator PRIVATE CURL::libcurl)
