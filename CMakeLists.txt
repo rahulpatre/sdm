@@ -11,7 +11,7 @@ add_executable(sdm
 )
 
 add_executable(coordinator
-    src/sdm/coordinator/tracker.cpp
+    src/coordinator/tracker.cpp
 )
 
 target_link_libraries(sdm PRIVATE CURL::libcurl)

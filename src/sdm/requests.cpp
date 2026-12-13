@@ -2,6 +2,7 @@
 #include <string>
 #include <fstream>
 #include <vector>
+#include <algorithm>
 #include "requests.h"
 
 
@@ -19,8 +20,6 @@ static size_t down(void* data, size_t size, size_t nmemb, void* userp) {
 }
 
 curl_off_t get_file_size(const std::string& url) {
-    curl_global_init(CURL_GLOBAL_ALL);     
-    //enable basic features across all platfroms could use CURL_GLOBAL_WINDOWS smtg
     CURL* curl = curl_easy_init();  //curl object or pointer or whatevefr.
     std::string buf;
     curl_off_t file_size =0;    
@@ -43,12 +42,10 @@ curl_off_t get_file_size(const std::string& url) {
         } 
         curl_easy_cleanup(curl);  //clear the curl pointer 
     }
-    curl_global_cleanup();  // cleanup the initial init (reverse order of operations)
     return file_size;
 }
 
 int download_file(const std::string& url) {
-    curl_global_init(CURL_GLOBAL_ALL);
     CURL* curl = curl_easy_init();
     std::fstream opf("name.dat", std::ios::out | std::ios::binary);
 
@@ -82,7 +79,113 @@ int download_file(const std::string& url) {
 
         curl_easy_cleanup(curl);
     }
-    curl_global_cleanup();
     return 0;
+}
+
+
+
+static std::string extract_filename(const std::string &url){
+    size_t end = url.find_first_of("?#");
+    std::string clean = (end == std::string::npos) ? url : url.substr(0, end);
+
+    // Skip scheme and host so "https://example.com" does not yield "example.com"
+    size_t scheme = clean.find("://");
+    size_t host_start = (scheme == std::string::npos) ? 0 : scheme + 3;
+    size_t path_start = clean.find('/', host_start);
+    if (path_start == std::string::npos) return "download.bin";
+
+    size_t last_slash = clean.rfind('/');
+    std::string name = clean.substr(last_slash + 1);
+    return name.empty() ? "download.bin" : name;
+}
+
+static std::string extract_header_filename(CURL* curl) {
+    struct curl_header* h = nullptr;
+    if (curl_easy_header(curl, "Content-Disposition", 0, CURLH_HEADER, -1, &h) != CURLHE_OK || !h || !h->value) {
+        return "";
+    }
+
+    std::string cd = h->value; // e.g. attachment; filename="app-debug.apk" or attachment; filename=app-debug.apk
+    size_t pos = cd.find("filename=");
+    if (pos == std::string::npos) return "";
+
+    pos += 9; // Skip past "filename="
+    if (pos < cd.size() && cd[pos] == '"') {
+        size_t end_quote = cd.find('"', pos + 1);
+        return (end_quote != std::string::npos) ? cd.substr(pos + 1, end_quote - pos - 1) : "";
+    }
+
+    size_t end_semi = cd.find(';', pos);
+    std::string name = (end_semi != std::string::npos) ? cd.substr(pos, end_semi - pos) : cd.substr(pos);
+
+    // Trim trailing spaces if any
+    while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) {
+        name.pop_back();
+    }
+    return name;
+}
+
+
+struct ProbeResult probe_url(const std::string& url) {
+    ProbeResult out;
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        out.error = "curl_easy_init failed";
+        return out;
+    }
+
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "sdm/0.1");
+
+    CURLcode res = curl_easy_perform(curl);
+    if (res != CURLE_OK) {
+        out.error = curl_easy_strerror(res);
+        curl_easy_cleanup(curl);
+        return out;
+    }
+
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out.http_status);
+
+    char* eff = nullptr;
+    if (curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &eff) == CURLE_OK && eff) {
+        out.effective_url = eff;
+    } else {
+        out.effective_url = url;
+    }
+
+    curl_off_t cl = -1;
+    if (curl_easy_getinfo(curl, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &cl) == CURLE_OK) {
+        out.file_size = static_cast<int64_t>(cl);
+    }
+
+    struct curl_header* h = nullptr;
+    if (curl_easy_header(curl, "Accept-Ranges", 0, CURLH_HEADER, -1, &h) == CURLHE_OK && h && h->value) {
+        std::string val = h->value;
+        std::transform(val.begin(), val.end(), val.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        out.accepts_ranges = (val.find("bytes") != std::string::npos);
+    }
+    
+    out.filename = extract_header_filename(curl);
+    if (out.filename.empty()) {
+        out.filename = extract_filename(out.effective_url);
+    }
+
+
+    if (out.http_status == 200) {
+        out.ok = true;
+    } else {
+        out.error = "HTTP " + std::to_string(out.http_status);
+    }
+
+    curl_easy_cleanup(curl);
+    return out;
+
 }
 
