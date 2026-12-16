@@ -2,6 +2,8 @@
 #include <string>
 #include <fstream>
 #include <vector>
+#include <unistd.h>
+#include <fcntl.h>  // didnt need it here yet, used in main. 
 #include <algorithm>
 #include "requests.h"
 
@@ -45,32 +47,39 @@ curl_off_t get_file_size(const std::string& url) {
     return file_size;
 }
 
-int download_file(const std::string& url) {
+int download_file(const ProbeResult& result) {
     CURL* curl = curl_easy_init();
-    std::fstream opf("name.dat", std::ios::out | std::ios::binary);
+    std::fstream opf(result.filename, std::ios::out | std::ios::binary);
 
+    if (!opf.is_open()) {
+        std::cerr << "Error: Could not open file " << result.filename << std::endl;
+        if (curl) curl_easy_cleanup(curl);
+        return -1;
+    }
+    
     if (curl) {
-        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_URL, result.effective_url.c_str());
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, down);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &opf);
 
-        curl_off_t status = get_file_size(url);
+        curl_off_t status = result.file_size;
         curl_off_t file_size = 0;
 
         CURLcode res = curl_easy_perform(curl);
         if(res!=CURLcode::CURLE_OK) {
             std::cerr << "Error: " << curl_easy_strerror(res) << std::endl;
             curl_easy_cleanup(curl);
-            curl_global_cleanup();
             return -1;
         }
 
-        if(curl_easy_getinfo(curl, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &file_size) == CURLE_OK && file_size > 0){
-            if(status != file_size) {
+        if(curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &file_size) == CURLE_OK && file_size > 0){
+            if(status ==-1){
+                std::cout << "Downloaded file size: " << file_size << " bytes." << std::endl;
+            }
+            else if(status != file_size) {
                 std::cerr << "Error: Downloaded file size does not match expected size." << std::endl;
                 curl_easy_cleanup(curl);
-                curl_global_cleanup();
                 return -1;
             }
             else
@@ -78,8 +87,9 @@ int download_file(const std::string& url) {
         }
 
         curl_easy_cleanup(curl);
+        return 0;
     }
-    return 0;
+    return -1;
 }
 
 
@@ -178,7 +188,7 @@ struct ProbeResult probe_url(const std::string& url) {
     }
 
 
-    if (out.http_status == 200) {
+    if (out.http_status == 200|| out.http_status == 206) {
         out.ok = true;
     } else {
         out.error = "HTTP " + std::to_string(out.http_status);
@@ -189,3 +199,52 @@ struct ProbeResult probe_url(const std::string& url) {
 
 }
 
+
+
+size_t new_write_cb(void* data, size_t size, size_t nmemb, void* userp) {
+    size_t total = size * nmemb;
+    ChunkContext* ctx = static_cast<ChunkContext*>(userp);
+    const char* buff = static_cast<const char*>(data);
+    size_t bytes_written =0;
+    while(bytes_written < total) {
+        ssize_t written = pwrite(ctx->fd, buff + bytes_written, total - bytes_written, ctx->start + bytes_written);
+        if (written == -1) {
+            perror("pwrite failed");
+            return 0; // Return 0 to indicate an error to libcurl
+        }
+        bytes_written += written;
+    }
+    ctx->start += static_cast<off_t>(total); 
+    return bytes_written;
+}
+
+void download_chunk(struct ChunkContext &ctx, struct ProbeResult &result){
+
+    CURL * curl = curl_easy_init();
+    if(!curl){
+        std::cerr << "Error initializing curl." << std::endl;
+        ctx.res = false;
+        return;
+    }
+    curl_easy_setopt(curl,CURLOPT_URL,result.effective_url.c_str());
+    curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,new_write_cb);
+    curl_easy_setopt(curl,CURLOPT_WRITEDATA,ctx);
+    // curl_off_t end_range = std::min(ctx.start + CHUNK_SIZE - 1, result.file_size - 1);
+    std::string range = std::to_string(ctx.start) + "-" + std::to_string(ctx.start + CHUNK_SIZE - 1);
+    curl_easy_setopt(curl, CURLOPT_RANGE, range.c_str());
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "sdm/0.1");
+
+
+    CURLcode res = curl_easy_perform(curl);
+    long http_status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_status);
+    if(res != CURLE_OK || (http_status != 206 && http_status != 200)){  
+        std::cerr << "Error: HTTP status code " << http_status << std::endl;
+        ctx.res = false;
+        curl_easy_cleanup(curl);
+        return;
+    }
+    ctx.res = true;
+    curl_easy_cleanup(curl);
+}

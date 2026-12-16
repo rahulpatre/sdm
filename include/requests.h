@@ -1,9 +1,12 @@
 #pragma once 
 
 #include <curl/curl.h>
-static size_t write_cb(void* data, size_t size, size_t nmemb, void* userp);
-curl_off_t get_file_size(const std::string& url);
-int download_file(const std::string& url);
+#include <string>
+#include <cstdint>
+#include <sys/types.h>
+
+constexpr uint64_t CHUNK_SIZE = 16ULL * 1024ULL * 1024ULL; // 16,777,216 bytes
+constexpr int num_threads = 4; // Default number of threads for chunked download
 
 struct ProbeResult {
     bool ok = false;
@@ -15,5 +18,21 @@ struct ProbeResult {
     std::string error;           // curl_easy_strerror or HTTP error reason
 };
 
+struct ChunkContext{
+    int fd;
+    off_t start;
+    bool res = false;
+};
+
+static size_t write_cb(void* data, size_t size, size_t nmemb, void* userp);
+curl_off_t get_file_size(const std::string& url);
+int download_file(const ProbeResult& result);
+
+
+
 struct ProbeResult probe_url(const std::string& url);
 std::string extract_file_name(const std::string &url);
+size_t new_write_cb(void* data, size_t size, size_t nmemb, void* userp);
+
+
+void download_chunk(struct ChunkContext &ctx, struct ProbeResult &result);
