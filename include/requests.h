@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <sys/types.h>
 
-constexpr uint64_t CHUNK_SIZE = 16ULL * 1024ULL * 1024ULL; // 16,777,216 bytes
+constexpr int64_t CHUNK_SIZE = 16LL * 1024ULL * 1024ULL; // 16,777,216 bytes
 constexpr int num_threads = 4; // Default number of threads for chunked download
 
 struct ProbeResult {
@@ -20,7 +20,7 @@ struct ProbeResult {
 
 struct ChunkContext{
     int fd;
-    off_t start;
+    int64_t start;
     bool res = false;
 };
 

@@ -66,7 +66,7 @@ int main(int argc, char* argv[]){
     }
 
     //chunkcontext array
-    int n = (probe_result.file_size + CHUNK_SIZE - 1) / CHUNK_SIZE; 
+    size_t n = (probe_result.file_size + CHUNK_SIZE - 1) / CHUNK_SIZE; 
     std::vector<ChunkContext> contexts;
 
     for(int i = 0; i < n; i++){
@@ -79,9 +79,19 @@ int main(int argc, char* argv[]){
 
     //download each chunk
     std::vector<std::thread> workers;
-    workers.reserve(num_threads);
-    for (size_t i = 0; i < num_threads; i++) {
-        workers.emplace_back(download_chunk, std::ref(contexts[i]), std::ref(probe_result));
+    size_t thread_count = std::min(static_cast<size_t>(num_threads), contexts.size());
+    workers.reserve(thread_count);
+    auto start_time = chrono::steady_clock::now();
+    int percent =0;
+    for (size_t i = 0; i < thread_count; i++) {
+        cout << "\rProgress: " << percent << "%" << std::flush;
+        workers.emplace_back([&,i]{
+            for(size_t idx = i; idx<contexts.size();idx+=thread_count){
+                download_chunk(contexts[idx], probe_result);
+                percent += 100 / contexts.size();
+                cout << "\rProgress: " << percent << "%" << std::flush;
+            }
+        });
     }
 
     for (auto& worker : workers) {
@@ -97,9 +107,11 @@ int main(int argc, char* argv[]){
             return 1;
         }
     }  
-
+    double time = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count();
     //file downloaded successfully
     cout << "File downloaded successfully." << endl;
+    cout << "Total time taken: " << time << " seconds." << endl;
+    cout<< "Average speed: " << (probe_result.file_size / 1024.0 / 1024.0) / time << " MB/s" << endl;
 
 
     curl_global_cleanup();  // cleanup the initial init (reverse order of operations)

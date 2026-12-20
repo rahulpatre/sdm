@@ -228,9 +228,9 @@ void download_chunk(struct ChunkContext &ctx, struct ProbeResult &result){
     }
     curl_easy_setopt(curl,CURLOPT_URL,result.effective_url.c_str());
     curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,new_write_cb);
-    curl_easy_setopt(curl,CURLOPT_WRITEDATA,ctx);
-    // curl_off_t end_range = std::min(ctx.start + CHUNK_SIZE - 1, result.file_size - 1);
-    std::string range = std::to_string(ctx.start) + "-" + std::to_string(ctx.start + CHUNK_SIZE - 1);
+    curl_easy_setopt(curl,CURLOPT_WRITEDATA,&ctx);
+    curl_off_t end_range = std::min(ctx.start + CHUNK_SIZE - 1, result.file_size - 1);
+    std::string range = std::to_string(ctx.start) + "-" + std::to_string(end_range);
     curl_easy_setopt(curl, CURLOPT_RANGE, range.c_str());
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "sdm/0.1");
@@ -240,7 +240,7 @@ void download_chunk(struct ChunkContext &ctx, struct ProbeResult &result){
     long http_status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_status);
     if(res != CURLE_OK || (http_status != 206 && http_status != 200)){  
-        std::cerr << "Error: HTTP status code " << http_status << std::endl;
+        std::cerr <<curl_easy_strerror(res)<< std::endl;
         ctx.res = false;
         curl_easy_cleanup(curl);
         return;
@@ -248,3 +248,4 @@ void download_chunk(struct ChunkContext &ctx, struct ProbeResult &result){
     ctx.res = true;
     curl_easy_cleanup(curl);
 }
+
