@@ -36,3 +36,5 @@ size_t new_write_cb(void* data, size_t size, size_t nmemb, void* userp);
 
 
 void download_chunk(struct ChunkContext &ctx, struct ProbeResult &result);
+
+std::string getfileid(const ProbeResult &result);

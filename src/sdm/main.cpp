@@ -19,6 +19,7 @@ void print_probe_result(const ProbeResult& res) {
               << "--------------------\n";
 }
 
+
 int main(int argc, char* argv[]){
     if (argc != 2) {
         cerr << "Usage: " << argv[0] << " <URL>" << endl;
@@ -39,6 +40,18 @@ int main(int argc, char* argv[]){
         return 1;
     }
 
+    if(probe_result.file_size < 65536){
+        std::cout<<"file too small to chunk"<<std::endl;
+        int i = download_file(probe_result);
+        if(i==-1){
+            cerr << "Error downloading file." << endl;
+            return 1;
+        }
+        cout << "File downloaded successfully." << endl;
+        curl_global_cleanup();  
+        return 0;
+    }
+
     if(!probe_result.accepts_ranges|| probe_result.file_size <= 0){
         cerr << "Server does not support byte ranges. Downloading in a single request." << endl;
         int i = download_file(probe_result);
@@ -50,7 +63,6 @@ int main(int argc, char* argv[]){
         curl_global_cleanup();  
         return 0;
     }
-
 
 
     //open and prealloc the file to the expected size if known

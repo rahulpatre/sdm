@@ -249,3 +249,25 @@ void download_chunk(struct ChunkContext &ctx, struct ProbeResult &result){
     curl_easy_cleanup(curl);
 }
 
+std::string getfileid(const ProbeResult &result){
+    std::string res="";
+    res += result.filename;
+    CURL * curl = curl_easy_init();
+    if(!curl){
+        std::cerr << "Error initializing curl." << std::endl;
+        return res;
+    }
+    curl_easy_setopt(curl,CURLOPT_URL,result.effective_url.c_str());
+    curl_easy_setopt(curl,CURLOPT_FOLLOWLOCATION,1L);
+    curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,write_cb);
+    curl_easy_setopt(curl,CURLOPT_WRITEDATA,res.c_str());
+    curl_easy_setopt(curl,CURLOPT_NOBODY,1L);
+    curl_easy_setopt(curl,CURLOPT_RANGE,0-65535);
+    
+    int64_t st = (result.file_size / 2) - 32768;
+    int64_t end = (result.file_size / 2) + 32767;
+    CURLcode r = curl_easy_perform(curl);
+    curl_easy_setopt(curl,CURLOPT_RANGE, st-end);
+    r = curl_easy_perform(curl);
+    
+}
