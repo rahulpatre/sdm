@@ -5,6 +5,8 @@
 #include <unistd.h>
 #include <vector>
 #include <thread>
+#include <fstream>
+#include "hash.h"
 using namespace std;
 
 void print_probe_result(const ProbeResult& res) {
@@ -40,7 +42,7 @@ int main(int argc, char* argv[]){
         return 1;
     }
 
-    if(probe_result.file_size < 65536){
+    if(probe_result.file_size < 4*65536){
         std::cout<<"file too small to chunk"<<std::endl;
         int i = download_file(probe_result);
         if(i==-1){
@@ -63,6 +65,12 @@ int main(int argc, char* argv[]){
         curl_global_cleanup();  
         return 0;
     }
+
+    std::string id = getfileid(probe_result);
+    if(id==""){
+        std::cout<<"id'ing file failed, downloading using core-sdm"<<std::endl;
+    }
+    cout<<"server cal id:"<<id<<endl;
 
 
     //open and prealloc the file to the expected size if known
@@ -128,5 +136,11 @@ int main(int argc, char* argv[]){
 
     curl_global_cleanup();  // cleanup the initial init (reverse order of operations)
     close(fd);
+    std::string localid = localhash(probe_result.filename);
+    std::cout<<localid<<endl;
+    cout<<"id match:"<<(localid == id)<<std::endl;
     return 0;
 }
+
+// file hash function.
+// local id calculator.

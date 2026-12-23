@@ -6,6 +6,7 @@
 #include <fcntl.h>  // didnt need it here yet, used in main. 
 #include <algorithm>
 #include "requests.h"
+#include "hash.h"
 
 
 //dump chunks to buff. 
@@ -251,23 +252,53 @@ void download_chunk(struct ChunkContext &ctx, struct ProbeResult &result){
 
 std::string getfileid(const ProbeResult &result){
     std::string res="";
-    res += result.filename;
+    res += std::to_string(result.file_size) + ":";
     CURL * curl = curl_easy_init();
     if(!curl){
         std::cerr << "Error initializing curl." << std::endl;
-        return res;
+        return "";
     }
     curl_easy_setopt(curl,CURLOPT_URL,result.effective_url.c_str());
     curl_easy_setopt(curl,CURLOPT_FOLLOWLOCATION,1L);
     curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,write_cb);
-    curl_easy_setopt(curl,CURLOPT_WRITEDATA,res.c_str());
-    curl_easy_setopt(curl,CURLOPT_NOBODY,1L);
-    curl_easy_setopt(curl,CURLOPT_RANGE,0-65535);
+    curl_easy_setopt(curl,CURLOPT_WRITEDATA,&res);
+    curl_easy_setopt(curl,CURLOPT_RANGE,"0-65535");
     
+    long status = 0;
+
+    CURLcode r = curl_easy_perform(curl);
+    curl_easy_getinfo(curl,CURLINFO_RESPONSE_CODE,&status);
+    if(r!=CURLE_OK||status!=206){
+        std::cout<<"error id'ing file: switching to sdm-core"<<std::endl;
+        curl_easy_cleanup(curl);
+        return "";
+    }
     int64_t st = (result.file_size / 2) - 32768;
     int64_t end = (result.file_size / 2) + 32767;
-    CURLcode r = curl_easy_perform(curl);
-    curl_easy_setopt(curl,CURLOPT_RANGE, st-end);
+    std::string range = std::to_string(st) + "-" + std::to_string(end);
+    curl_easy_setopt(curl,CURLOPT_RANGE, range.c_str());
     r = curl_easy_perform(curl);
-    
+    curl_easy_getinfo(curl,CURLINFO_RESPONSE_CODE,&status);
+    if(r!=CURLE_OK||status!=206){
+        std::cout<<"error id'ing file: switching to sdm-core"<<std::endl;
+        curl_easy_cleanup(curl);
+        return "";
+    }
+
+
+    st = result.file_size - 65536;
+    end = result.file_size-1;
+    range = std::to_string(st) + "-" + std::to_string(end);
+    curl_easy_setopt(curl, CURLOPT_RANGE, range.c_str());
+    r = curl_easy_perform(curl);
+
+    curl_easy_getinfo(curl,CURLINFO_RESPONSE_CODE,&status);
+    if(r!=CURLE_OK||status!=206){
+        std::cout<<"error id'ing file: switching to sdm-core"<<std::endl;
+        curl_easy_cleanup(curl);
+        return "";
+    }
+    curl_easy_cleanup(curl);
+    if(res.size()<3*65536)return "";
+    return sha256(res);
 }
